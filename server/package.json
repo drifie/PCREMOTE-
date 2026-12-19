@@ -1,0 +1,31 @@
+{
+  "name": "pc-remote-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PC program for the PC Remote iPhone app",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "start:proxied": "node --use-env-proxy src/main.ts",
+    "test": "node --test \"src/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "pair": "node src/core/cli/pair.ts",
+    "autostart:install": "node src/core/cli/autostart.ts install",
+    "autostart:install:proxied": "node src/core/cli/autostart.ts install --proxied",
+    "autostart:uninstall": "node src/core/cli/autostart.ts uninstall",
+    "autostart:status": "node src/core/cli/autostart.ts status",
+    "supervise": "node src/core/cli/supervise.ts"
+  },
+  "dependencies": {
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/websocket": "^11.3.8",
+    "fastify": "^5.12.10"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2"
+  }
+}

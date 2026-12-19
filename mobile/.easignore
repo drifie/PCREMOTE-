@@ -1,0 +1,9 @@
+node_modules/
+dist*/
+screenshots/
+.expo/
+/ios
+/android
+*.ipa
+*.log
+.env*.local

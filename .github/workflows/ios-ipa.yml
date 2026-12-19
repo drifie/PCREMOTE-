@@ -1,0 +1,49 @@
+# Builds an UNSIGNED iPhone app (PCRemote.ipa) on a GitHub macOS runner.
+# Install it with Sideloadly (free Apple ID) on Windows. Run: Actions -> "iOS IPA" -> Run workflow (or gh workflow run ios-ipa.yml).
+name: iOS IPA
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 75
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - name: Generate the iOS project
+        run: npx expo prebuild --platform ios --clean
+        env:
+          CI: 1
+      - name: Build (Release, no code signing)
+        run: |
+          set -o pipefail
+          WS=$(ls -d ios/*.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "SCHEME=$SCHEME" >> "$GITHUB_ENV"
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphoneos \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" | tail -n 200
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/$SCHEME.app" Payload/
+          zip -qry PCRemote.ipa Payload
+          ls -la PCRemote.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCRemote-ipa
+          path: mobile/PCRemote.ipa
+          retention-days: 30

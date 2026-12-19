@@ -1,0 +1,11 @@
+node_modules/
+dist*/
+screenshots/
+.snap/
+.expo/
+mobile/ios/
+mobile/android/
+*.ipa
+*.log
+.env
+.env.*

@@ -14,11 +14,25 @@ test('status matches the design sample (LAPTOP, 3h 12m up, C: + D:)', async () =
   expect(Number.isNaN(Date.parse(s.at))).toBe(false);
 });
 
-test('actions list mirrors the server (no command, lock last)', async () => {
+test('actions list mirrors the server (no command, built-in lock/restart/shutdown)', async () => {
   const r = await api.get<{ items: PcAction[]; nextCursor: null }>('/api/pc/actions');
   expect(r.nextCursor).toBeNull();
-  expect(r.items.at(-1)).toMatchObject({ id: 'lock', builtIn: true, confirm: true });
-  for (const a of r.items) expect(Object.keys(a).sort()).toEqual(['background', 'builtIn', 'confirm', 'id', 'name']);
+  expect(r.items.filter((a) => a.builtIn).map((a) => a.id)).toEqual(['lock', 'restart', 'shutdown']);
+  expect(r.items.find((a) => a.id === 'restart')).toMatchObject({ requiresPassword: true, confirm: true });
+  expect(r.items.find((a) => a.id === 'shutdown')).toMatchObject({ requiresPassword: true, confirm: true });
+  for (const a of r.items) expect(Object.keys(a).sort()).toEqual(['background', 'builtIn', 'confirm', 'id', 'name', 'requiresPassword']);
+});
+
+test('restart / shutdown need the power password; lock never asks for one', async () => {
+  await expect(api.post('/api/pc/actions/restart/run')).rejects.toMatchObject({ status: 403, code: 'bad_password' });
+  await expect(api.post('/api/pc/actions/restart/run', { password: '0000' })).rejects.toMatchObject({ status: 403, code: 'bad_password' });
+  await expect(api.post('/api/pc/actions/shutdown/run', { password: '1234' })).rejects.toMatchObject({ status: 403, code: 'bad_password' });
+  const r1 = await api.post<RunActionResult>('/api/pc/actions/restart/run', { password: '0561' });
+  expect(r1).toMatchObject({ actionId: 'restart', exitCode: 0 });
+  const r2 = await api.post<RunActionResult>('/api/pc/actions/shutdown/run', { password: '0561' });
+  expect(r2).toMatchObject({ actionId: 'shutdown', exitCode: 0 });
+  const lock = await api.post<RunActionResult>('/api/pc/actions/lock/run');
+  expect(lock).toMatchObject({ actionId: 'lock', exitCode: 0 });
 });
 
 test('run: background → started + pid; foreground → exit code and output; unknown → 404', async () => {

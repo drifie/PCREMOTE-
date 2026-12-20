@@ -4,6 +4,10 @@ import { batchArgProblem, isBatchFile } from './invocation.ts';
 import { DEFAULT_TIMEOUT_SEC, MAX_TIMEOUT_SEC, type CatalogAction, type PublicAction } from './types.ts';
 
 export const LOCK_ACTION_ID = 'lock';
+export const RESTART_ACTION_ID = 'restart';
+export const SHUTDOWN_ACTION_ID = 'shutdown';
+/** Password required by the built-in Restart PC / Shutdown PC actions. */
+export const POWER_PASSWORD = '0561';
 
 /** Built-in "Lock PC": `rundll32.exe user32.dll,LockWorkStation`. Tests mock the runner — it is never really run. */
 export function lockAction(): CatalogAction {
@@ -18,6 +22,32 @@ export function lockAction(): CatalogAction {
     builtIn: true,
   };
 }
+
+/** Built-in "Restart PC" / "Shutdown PC": `shutdown.exe /r|/s /t 0`. Password protected. */
+function powerAction(id: typeof RESTART_ACTION_ID | typeof SHUTDOWN_ACTION_ID): CatalogAction {
+  const restart = id === RESTART_ACTION_ID;
+  return {
+    id,
+    name: restart ? 'Restart PC' : 'Shutdown PC',
+    command: system32('shutdown.exe'),
+    args: restart ? ['/r', '/t', '0'] : ['/s', '/t', '0'],
+    confirm: true,
+    background: false,
+    timeoutSec: 15,
+    builtIn: true,
+    password: POWER_PASSWORD,
+  };
+}
+
+export function restartAction(): CatalogAction {
+  return powerAction(RESTART_ACTION_ID);
+}
+
+export function shutdownAction(): CatalogAction {
+  return powerAction(SHUTDOWN_ACTION_ID);
+}
+
+const BUILT_IN_IDS = new Set([LOCK_ACTION_ID, RESTART_ACTION_ID, SHUTDOWN_ACTION_ID]);
 
 export const ACTION_ID_PATTERN = '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$';
 const ACTION_ID = new RegExp(ACTION_ID_PATTERN);
@@ -92,8 +122,8 @@ export class ActionCatalog {
         return;
       }
       const key = res.action.id.toLowerCase();
-      if (key === LOCK_ACTION_ID) {
-        this.problems.push({ index, id: res.action.id, reason: '"lock" is a built-in action' });
+      if (BUILT_IN_IDS.has(key)) {
+        this.problems.push({ index, id: res.action.id, reason: `"${res.action.id}" is a built-in action` });
         return;
       }
       if ([...this.#byId.keys()].some((k) => k.toLowerCase() === key)) {
@@ -102,8 +132,9 @@ export class ActionCatalog {
       }
       this.#byId.set(res.action.id, res.action);
     });
-    const lock = lockAction();
-    this.#byId.set(lock.id, lock);
+    for (const builtIn of [lockAction(), restartAction(), shutdownAction()]) {
+      this.#byId.set(builtIn.id, builtIn);
+    }
   }
 
   get(id: string): CatalogAction | undefined {
@@ -115,6 +146,13 @@ export class ActionCatalog {
   }
 
   publicList(): PublicAction[] {
-    return this.list().map(({ id, name, confirm, background, builtIn }) => ({ id, name, confirm, background, builtIn }));
+    return this.list().map(({ id, name, confirm, background, builtIn, password }) => ({
+      id,
+      name,
+      confirm,
+      background,
+      builtIn,
+      requiresPassword: Boolean(password),
+    }));
   }
 }

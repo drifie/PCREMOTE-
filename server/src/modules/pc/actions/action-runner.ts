@@ -61,10 +61,13 @@ export class ActionRunner {
     return this.#running.has(id) || this.#background.has(id);
   }
 
-  async run(id: string): Promise<RunActionResult> {
+  async run(id: string, password?: string): Promise<RunActionResult> {
     if (this.#stopped) throw new ApiError(503, 'shutting_down', 'The PC program is shutting down');
     const action = this.#d.catalog.get(id);
     if (!action) throw notFound();
+    if (action.password && password !== action.password) {
+      throw new ApiError(403, 'bad_password', 'Incorrect password');
+    }
     if (this.isRunning(action.id)) throw new ApiError(409, 'action_running', `"${action.name}" is already running`);
     return action.background ? this.#runBackground(action) : this.#runForeground(action);
   }

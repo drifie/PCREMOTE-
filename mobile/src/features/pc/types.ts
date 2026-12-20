@@ -23,6 +23,8 @@ export interface PcAction {
   confirm: boolean;
   background: boolean;
   builtIn: boolean;
+  /** Restart PC / Shutdown PC: the phone asks for the power password (0561) and sends it with the run request. */
+  requiresPassword?: boolean;
 }
 
 export interface ForegroundRunResult {

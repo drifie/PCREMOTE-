@@ -136,6 +136,25 @@ test('lock: runs rundll32 user32.dll,LockWorkStation through the (mocked) runner
   assert.deepEqual(seen[0]!.args, ['user32.dll,LockWorkStation']);
 });
 
+test('restart / shutdown: need password 0561, run shutdown.exe with the right flags', async () => {
+  const seen: RunRequest[] = [];
+  const runner = new FakeRunner((req) => (seen.push(req), result()));
+  const { actions } = setup({ runner });
+  await assert.rejects(actions.run('restart'), apiError(403, 'bad_password'));
+  await assert.rejects(actions.run('restart', '0000'), apiError(403, 'bad_password'));
+  await assert.rejects(actions.run('shutdown'), apiError(403, 'bad_password'));
+  await assert.rejects(actions.run('shutdown', '1234'), apiError(403, 'bad_password'));
+  assert.equal(runner.calls.length, 0);
+  const r1 = await actions.run('restart', '0561');
+  assert.ok('exitCode' in r1 && r1.exitCode === 0);
+  assert.match(seen[0]!.command, /shutdown\.exe$/i);
+  assert.deepEqual(seen[0]!.args, ['/r', '/t', '0']);
+  const r2 = await actions.run('shutdown', '0561');
+  assert.ok('exitCode' in r2 && r2.exitCode === 0);
+  assert.match(seen[1]!.command, /shutdown\.exe$/i);
+  assert.deepEqual(seen[1]!.args, ['/s', '/t', '0']);
+});
+
 test('background: spawns detached from the request, returns pid, publishes started/finished', async () => {
   const fs = fakeSpawn((c) => setImmediate(() => c.child.emit('spawn')));
   const { actions, events, killed } = setup({ spawn: fs.spawn });

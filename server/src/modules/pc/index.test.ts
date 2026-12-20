@@ -136,13 +136,15 @@ test('GET /api/pc/actions lists names only (no commands, args or cwd)', async ()
     assert.equal(res.statusCode, 200);
     assert.deepEqual(res.json(), {
       items: [
-        { id: 'build', name: 'Build', confirm: true, background: false, builtIn: false },
-        { id: 'dev', name: 'Dev server', confirm: false, background: true, builtIn: false },
-        { id: 'lock', name: 'Lock PC', confirm: true, background: false, builtIn: true },
+        { id: 'build', name: 'Build', confirm: true, background: false, builtIn: false, requiresPassword: false },
+        { id: 'dev', name: 'Dev server', confirm: false, background: true, builtIn: false, requiresPassword: false },
+        { id: 'lock', name: 'Lock PC', confirm: true, background: false, builtIn: true, requiresPassword: false },
+        { id: 'restart', name: 'Restart PC', confirm: true, background: false, builtIn: true, requiresPassword: true },
+        { id: 'shutdown', name: 'Shutdown PC', confirm: true, background: false, builtIn: true, requiresPassword: true },
       ],
       nextCursor: null,
     });
-    assert.doesNotMatch(res.body, /build\.exe|release|C:\\\\src|rundll32/);
+    assert.doesNotMatch(res.body, /build\.exe|release|C:\\\\src|rundll32|shutdown\.exe|0561/);
   } finally {
     await t.cleanup();
   }
@@ -170,6 +172,27 @@ test('POST /api/pc/actions/lock/run uses the mocked runner (never locks for real
     assert.equal(res.statusCode, 200);
     assert.match(t.runner.calls[0]!.command, /rundll32\.exe$/i);
     assert.deepEqual(t.runner.calls[0]!.args, ['user32.dll,LockWorkStation']);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('POST /api/pc/actions/restart|shutdown/run require password 0561 (mocked runner, never really restarts)', async () => {
+  const t = await setup();
+  try {
+    const noPw = await t.app.inject({ method: 'POST', url: '/api/pc/actions/restart/run' });
+    assert.equal(noPw.statusCode, 403);
+    assert.equal(noPw.json().error.code, 'bad_password');
+    const bad = await t.app.inject({ method: 'POST', url: '/api/pc/actions/shutdown/run', payload: { password: '0000' } });
+    assert.equal(bad.statusCode, 403);
+    assert.equal(t.runner.calls.length, 0);
+    const r1 = await t.app.inject({ method: 'POST', url: '/api/pc/actions/restart/run', payload: { password: '0561' } });
+    assert.equal(r1.statusCode, 200);
+    assert.match(t.runner.calls[0]!.command, /shutdown\.exe$/i);
+    assert.deepEqual(t.runner.calls[0]!.args, ['/r', '/t', '0']);
+    const r2 = await t.app.inject({ method: 'POST', url: '/api/pc/actions/shutdown/run', payload: { password: '0561' } });
+    assert.equal(r2.statusCode, 200);
+    assert.deepEqual(t.runner.calls[1]!.args, ['/s', '/t', '0']);
   } finally {
     await t.cleanup();
   }
@@ -220,7 +243,7 @@ test('invalid quick actions in config are skipped, lock always present', async (
     const res = await t.app.inject({ method: 'GET', url: '/api/pc/actions' });
     assert.deepEqual(
       res.json().items.map((a: { id: string }) => a.id),
-      ['lock'],
+      ['lock', 'restart', 'shutdown'],
     );
   } finally {
     await t.cleanup();

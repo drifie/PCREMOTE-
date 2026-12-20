@@ -9,6 +9,7 @@ import { colors, layout } from '@/shared/tokens';
 import { useActionRunner, usePcActions } from '../hooks/usePcActions';
 import { ActionPill } from './ActionPill';
 import { ActionResultSheet } from './ActionResultSheet';
+import { PowerPasswordDialog } from './PowerPasswordDialog';
 import { SectionLabel } from './SectionLabel';
 
 export function QuickActions() {
@@ -63,6 +64,12 @@ export function QuickActions() {
       <SectionLabel title="Quick actions" />
       {body}
       <ActionResultSheet result={runner.result} onClose={runner.dismissResult} />
+      <PowerPasswordDialog
+        action={runner.passwordFor}
+        error={runner.passwordError}
+        onCancel={runner.cancelPassword}
+        onSubmit={runner.submitPassword}
+      />
     </View>
   );
 }

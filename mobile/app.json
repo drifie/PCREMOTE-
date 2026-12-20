@@ -10,11 +10,17 @@
     "ios": {
       "icon": "./assets/brand/icon.png",
       "bundleIdentifier": "com.personal.pcremote",
-      "supportsTablet": false,
+      "supportsTablet": true,
       "infoPlist": {
         "NSAppTransportSecurity": {
           "NSAllowsArbitraryLoads": true
         },
+        "UISupportedInterfaceOrientations~ipad": [
+          "UIInterfaceOrientationPortrait",
+          "UIInterfaceOrientationPortraitUpsideDown",
+          "UIInterfaceOrientationLandscapeLeft",
+          "UIInterfaceOrientationLandscapeRight"
+        ],
         "NSFaceIDUsageDescription": "Unlock PC Remote with Face ID.",
         "NSPhotoLibraryUsageDescription": "Attach photos to Claude prompts and upload them to your PC.",
         "NSCameraUsageDescription": "Take a photo to attach or upload.",

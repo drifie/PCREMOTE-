@@ -7,6 +7,7 @@ import { ApiError } from '@/shared/api';
 import { getMockEvents } from '@/core/connection/mock-events';
 import type { MockHandlers } from '@/shared/mock';
 import type { ClipboardText, PcAction, PcStatus, RunActionResult } from './types';
+import { POWER_PASSWORD } from './powerPassword';
 
 /** Mock mode: publish what the PC publishes for this write (nobody listens to this source in unit tests). */
 const publish = (topic: string, data: unknown) => getMockEvents().emit(topic, data);
@@ -32,11 +33,13 @@ export function mockStatus(at: Date = new Date()): PcStatus {
 
 /** Server order: config.json entries first, the built-in lock last (the app puts Lock first). */
 export const MOCK_ACTIONS: PcAction[] = [
-  { id: 'server', name: 'Server', confirm: false, background: true, builtIn: false },
-  { id: 'backup', name: 'Backup', confirm: true, background: false, builtIn: false },
-  { id: 'vscode', name: 'VS Code', confirm: false, background: true, builtIn: false },
-  { id: 'sleep', name: 'Sleep', confirm: true, background: false, builtIn: false },
-  { id: 'lock', name: 'Lock PC', confirm: true, background: false, builtIn: true },
+  { id: 'server', name: 'Server', confirm: false, background: true, builtIn: false, requiresPassword: false },
+  { id: 'backup', name: 'Backup', confirm: true, background: false, builtIn: false, requiresPassword: false },
+  { id: 'vscode', name: 'VS Code', confirm: false, background: true, builtIn: false, requiresPassword: false },
+  { id: 'sleep', name: 'Sleep', confirm: true, background: false, builtIn: false, requiresPassword: false },
+  { id: 'lock', name: 'Lock PC', confirm: true, background: false, builtIn: true, requiresPassword: false },
+  { id: 'restart', name: 'Restart PC', confirm: true, background: false, builtIn: true, requiresPassword: true },
+  { id: 'shutdown', name: 'Shutdown PC', confirm: true, background: false, builtIn: true, requiresPassword: true },
 ];
 
 const BACKUP_OUTPUT = [
@@ -60,9 +63,13 @@ export function resetPcMocks(): void {
 export const pcMocks: MockHandlers = {
   'GET /api/pc/status': () => mockStatus(),
   'GET /api/pc/actions': () => ({ items: MOCK_ACTIONS, nextCursor: null }),
-  'POST /api/pc/actions/:id/run': ({ params }): RunActionResult => {
+  'POST /api/pc/actions/:id/run': ({ params, body }): RunActionResult => {
     const action = MOCK_ACTIONS.find((a) => a.id === params.id);
     if (!action) throw new ApiError(404, 'not_found', 'Action not found');
+    if (action.requiresPassword) {
+      const password = (body as { password?: unknown } | null | undefined)?.password;
+      if (password !== POWER_PASSWORD) throw new ApiError(403, 'bad_password', 'Incorrect password');
+    }
     if (action.background) {
       const pid = nextPid++;
       publish('pc.action.started', { actionId: action.id, name: action.name, pid, background: true });

@@ -93,6 +93,44 @@ test('Lock → confirm → runs → "LAPTOP locked"', async () => {
   expect(runs).toEqual(['lock']);
 });
 
+test('Restart PC: password dialog, wrong code keeps it open, 0561 runs with the password → "LAPTOP is restarting"', async () => {
+  const calls: { id: string; body: unknown }[] = [];
+  const base = pcMocks['POST /api/pc/actions/:id/run'];
+  const mocks: MockHandlers = {
+    ...pcMocks,
+    'POST /api/pc/actions/:id/run': (req) => {
+      calls.push({ id: req.params.id, body: req.body });
+      return base(req);
+    },
+  };
+  const t = await renderWithApp(<QuickActions />, { mocks });
+  await fireEvent.press(await t.findByTestId('action-restart'));
+  expect(await t.findByTestId('power-password-dialog')).toBeTruthy();
+  expect(alertSpy).not.toHaveBeenCalled();
+  // wrong password
+  await fireEvent.changeText(t.getByTestId('power-password-input'), '0000');
+  await fireEvent.press(t.getByTestId('power-password-submit'));
+  expect(await t.findByTestId('power-password-error')).toBeTruthy();
+  expect(calls).toEqual([]);
+  expect(t.getByTestId('power-password-dialog')).toBeTruthy();
+  // right password
+  await fireEvent.changeText(t.getByTestId('power-password-input'), '0561');
+  await fireEvent.press(t.getByTestId('power-password-submit'));
+  await waitFor(() => expect(success).toHaveBeenCalledWith('LAPTOP is restarting'));
+  expect(calls).toEqual([{ id: 'restart', body: { password: '0561' } }]);
+  expect(t.queryByTestId('power-password-dialog')).toBeNull();
+});
+
+test('Shutdown PC: Cancel closes the dialog and runs nothing', async () => {
+  const { runs, mocks } = recording();
+  const t = await renderWithApp(<QuickActions />, { mocks });
+  await fireEvent.press(await t.findByTestId('action-shutdown'));
+  expect(await t.findByTestId('power-password-dialog')).toBeTruthy();
+  await fireEvent.press(t.getByTestId('power-password-cancel'));
+  expect(t.queryByTestId('power-password-dialog')).toBeNull();
+  expect(runs).toEqual([]);
+});
+
 test('a foreground action with output opens the result sheet (exit code, output, copy)', async () => {
   const t = await renderWithApp(<QuickActions />, { mocks: pcMocks });
   await fireEvent.press(await t.findByTestId('action-backup'));

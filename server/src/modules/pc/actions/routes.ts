@@ -17,6 +17,10 @@ export function registerActionRoutes(app: FastifyInstance, actions: ActionRunner
         },
       },
     },
-    async (request) => actions.run(request.params.id),
+    async (request) => {
+      const body = request.body as { password?: unknown } | undefined;
+      const password = typeof body?.password === 'string' ? body.password : undefined;
+      return actions.run(request.params.id, password);
+    },
   );
 }

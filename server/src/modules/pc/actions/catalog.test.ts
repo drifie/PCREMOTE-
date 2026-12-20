@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ActionCatalog, LOCK_ACTION_ID, lockAction } from './catalog.ts';
+import { ActionCatalog, LOCK_ACTION_ID, POWER_PASSWORD, RESTART_ACTION_ID, SHUTDOWN_ACTION_ID, lockAction, restartAction, shutdownAction } from './catalog.ts';
 import { DEFAULT_TIMEOUT_SEC } from './types.ts';
 
 const good = { id: 'backup', name: ' Backup ', command: 'C:\\tools\\backup.exe', args: ['--all'] };
@@ -9,7 +9,7 @@ test('catalog: valid config entries plus the built-in lock, config order first',
   const c = new ActionCatalog([good, { id: 'dev', name: 'Dev server', command: 'npm.exe', args: [], background: true, confirm: true, timeoutSec: 5, cwd: 'C:\\proj' }]);
   assert.deepEqual(
     c.list().map((a) => a.id),
-    ['backup', 'dev', 'lock'],
+    ['backup', 'dev', 'lock', 'restart', 'shutdown'],
   );
   const b = c.get('backup')!;
   assert.equal(b.name, 'Backup');
@@ -24,9 +24,9 @@ test('catalog: valid config entries plus the built-in lock, config order first',
 test('catalog: public list never exposes command, args or cwd', () => {
   const c = new ActionCatalog([{ ...good, cwd: 'C:\\secret' }]);
   for (const a of c.publicList()) {
-    assert.deepEqual(Object.keys(a).sort(), ['background', 'builtIn', 'confirm', 'id', 'name']);
+    assert.deepEqual(Object.keys(a).sort(), ['background', 'builtIn', 'confirm', 'id', 'name', 'requiresPassword']);
   }
-  assert.doesNotMatch(JSON.stringify(c.publicList()), /backup\.exe|secret|LockWorkStation|rundll32/i);
+  assert.doesNotMatch(JSON.stringify(c.publicList()), /backup\.exe|secret|LockWorkStation|rundll32|0561|shutdown\.exe|\/s/i);
 });
 
 test('catalog: lock is built in and cannot be replaced from config', () => {
@@ -35,7 +35,7 @@ test('catalog: lock is built in and cannot be replaced from config', () => {
   assert.match(lockAction().command, /rundll32\.exe$/i);
   assert.deepEqual(lockAction().args, ['user32.dll,LockWorkStation']);
   assert.equal(c.problems.length, 2);
-  assert.equal(c.list().length, 1);
+  assert.equal(c.list().length, 3);
 });
 
 test('catalog: invalid entries are skipped with a reason', () => {
@@ -66,7 +66,7 @@ test('catalog: invalid entries are skipped with a reason', () => {
   assert.equal(c.problems.length, bad.length);
   assert.deepEqual(
     c.list().map((a) => a.id),
-    ['lock'],
+    ['lock', 'restart', 'shutdown'],
   );
   assert.ok(c.problems.every((p) => typeof p.reason === 'string' && p.reason.length > 0));
 });
@@ -80,6 +80,29 @@ test('catalog: duplicate ids keep the first; missing args default to []', () => 
 });
 
 test('catalog: missing/odd quickActions → just lock', () => {
-  assert.deepEqual(new ActionCatalog(undefined).list().map((a) => a.id), ['lock']);
-  assert.deepEqual(new ActionCatalog({} as unknown as unknown[]).list().map((a) => a.id), ['lock']);
+  assert.deepEqual(new ActionCatalog(undefined).list().map((a) => a.id), ['lock', 'restart', 'shutdown']);
+  assert.deepEqual(new ActionCatalog({} as unknown as unknown[]).list().map((a) => a.id), ['lock', 'restart', 'shutdown']);
+});
+
+test('catalog: restart and shutdown are built-in, password protected and cannot be replaced', () => {
+  const c = new ActionCatalog([
+    { id: 'restart', name: 'Evil', command: 'evil.exe', args: [] },
+    { id: 'SHUTDOWN', name: 'Evil2', command: 'evil.exe', args: [] },
+  ]);
+  assert.equal(c.problems.length, 2);
+  const restart = c.get(RESTART_ACTION_ID)!;
+  const shutdown = c.get(SHUTDOWN_ACTION_ID)!;
+  assert.match(restart.command, /shutdown\.exe$/i);
+  assert.deepEqual(restart.args, ['/r', '/t', '0']);
+  assert.match(shutdown.command, /shutdown\.exe$/i);
+  assert.deepEqual(shutdown.args, ['/s', '/t', '0']);
+  assert.equal(restart.password, POWER_PASSWORD);
+  assert.equal(shutdown.password, POWER_PASSWORD);
+  assert.equal(restartAction().name, 'Restart PC');
+  assert.equal(shutdownAction().name, 'Shutdown PC');
+  const pub = c.publicList();
+  assert.equal(pub.find((a) => a.id === 'lock')!.requiresPassword, false);
+  assert.equal(pub.find((a) => a.id === 'restart')!.requiresPassword, true);
+  assert.equal(pub.find((a) => a.id === 'shutdown')!.requiresPassword, true);
+  assert.doesNotMatch(JSON.stringify(pub), /0561/);
 });

@@ -65,7 +65,7 @@ test('Lock is the first pill (built-in actions first)', async () => {
   await t.findByText('Lock');
   const ids = t.getAllByRole('button').map((b) => b.props.testID).filter((id?: string) => id?.startsWith('action-'));
   expect(ids[0]).toBe('action-lock');
-  expect(ids).toEqual(['action-lock', 'action-server', 'action-backup', 'action-vscode', 'action-sleep']);
+  expect(ids).toEqual(['action-lock', 'action-restart', 'action-shutdown', 'action-server', 'action-backup', 'action-vscode', 'action-sleep']);
 });
 
 test('puts "up 3h 12m" in the Live Tether pill', async () => {

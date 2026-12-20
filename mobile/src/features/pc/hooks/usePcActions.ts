@@ -14,6 +14,7 @@ import { useBusEvent, useConnection } from '@/shared/events';
 import { errorMessage, haptic, toast } from '@/core/ui';
 import { confirmAsync } from '../confirm';
 import { actionLabel, describeResult, hasOutput, sortActions } from '../format';
+import { isPowerAction, POWER_PASSWORD, powerDoneText } from '../powerPassword';
 import { pcKeys } from '../keys';
 import {
   isBackgroundResult,
@@ -56,6 +57,9 @@ export function useActionRunner() {
   const finishedEarly = useRef(new Set<string>());
   /** Confirm alerts that are open — a second tap must not queue a second alert (and a second POST). */
   const confirming = useRef(new Set<string>());
+  /** Restart PC / Shutdown PC waiting for the power password in the dialog. */
+  const [passwordFor, setPasswordFor] = useState<PcAction | null>(null);
+  const [passwordError, setPasswordError] = useState(false);
   /** Latest connection state for `execute` (a POST can resolve after the state changed). */
   const stateRef = useRef(state);
   /** Foreground runs whose POST timed out on the phone while still running on the PC: id → label. */
@@ -142,7 +146,7 @@ export function useActionRunner() {
   });
 
   const execute = useCallback(
-    async (action: PcAction) => {
+    async (action: PcAction, password?: string) => {
       const label = actionLabel(action);
       inFlight.current.add(action.id);
       finishedEarly.current.delete(action.id);
@@ -151,7 +155,11 @@ export function useActionRunner() {
       haptic('light');
       let handedOver = false;
       try {
-        const r = await api.post<RunActionResult>(`/api/pc/actions/${encodeURIComponent(action.id)}/run`, undefined, { timeoutMs: ACTION_RUN_TIMEOUT_MS });
+        const r = await api.post<RunActionResult>(
+          `/api/pc/actions/${encodeURIComponent(action.id)}/run`,
+          password !== undefined ? { password } : undefined,
+          { timeoutMs: ACTION_RUN_TIMEOUT_MS },
+        );
         if (isBackgroundResult(r)) {
           // Already exited before this response arrived → the event's "finished/stopped" toast says it all.
           if (finishedEarly.current.has(action.id)) return;
@@ -166,7 +174,7 @@ export function useActionRunner() {
           haptic(summary.tone === 'success' ? 'success' : 'error');
           setResult({ ...r, name: action.name });
         } else if (summary.tone === 'success') {
-          toast.success(isLock(action) ? `${pcName || 'PC'} locked` : `${label} done`);
+          toast.success(isLock(action) ? `${pcName || 'PC'} locked` : isPowerAction(action) ? powerDoneText(action, pcName) : `${label} done`);
         } else {
           toast.error(`${label} failed`, summary.text);
         }
@@ -200,6 +208,12 @@ export function useActionRunner() {
   const run = useCallback(
     async (action: PcAction) => {
       if (inFlight.current.has(action.id) || confirming.current.has(action.id)) return;
+      // Restart PC / Shutdown PC: ask for the power password first (dialog in QuickActions).
+      if (isPowerAction(action)) {
+        setPasswordError(false);
+        setPasswordFor(action);
+        return;
+      }
       if (action.confirm) {
         confirming.current.add(action.id);
         let ok: boolean;
@@ -221,7 +235,31 @@ export function useActionRunner() {
 
   const dismissResult = useCallback(() => setResult(null), []);
 
-  return { run, busy, live, result, dismissResult };
+  /** Password dialog: wrong code keeps the dialog open with an error; 0561 runs the action. */
+  const submitPassword = useCallback(
+    async (pw: string): Promise<boolean> => {
+      const action = passwordFor;
+      if (!action) return false;
+      if (pw !== POWER_PASSWORD) {
+        haptic('error');
+        setPasswordError(true);
+        return false;
+      }
+      if (inFlight.current.has(action.id)) return true;
+      setPasswordFor(null);
+      setPasswordError(false);
+      await execute(action, pw);
+      return true;
+    },
+    [execute, passwordFor],
+  );
+
+  const cancelPassword = useCallback(() => {
+    setPasswordFor(null);
+    setPasswordError(false);
+  }, []);
+
+  return { run, busy, live, result, dismissResult, passwordFor, passwordError, submitPassword, cancelPassword };
 }
 
 function isLock(action: PcAction): boolean {

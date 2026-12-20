@@ -9,15 +9,18 @@ export interface CatalogAction {
   background: boolean;
   timeoutSec: number;
   builtIn: boolean;
+  /** Required when the action is password protected (Restart PC / Shutdown PC). Never sent to the phone. */
+  password?: string;
 }
 
-/** What GET /actions shows the phone — never the command, args or cwd. */
+/** What GET /actions shows the phone — never the command, args, cwd or password. */
 export interface PublicAction {
   id: string;
   name: string;
   confirm: boolean;
   background: boolean;
   builtIn: boolean;
+  requiresPassword: boolean;
 }
 
 export interface ForegroundRunResult {

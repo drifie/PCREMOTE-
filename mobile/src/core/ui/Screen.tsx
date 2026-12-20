@@ -12,6 +12,7 @@ import {
   Platform,
   RefreshControl,
   StyleSheet,
+  useWindowDimensions,
   View,
   type FlatListProps,
   type NativeScrollEvent,
@@ -24,6 +25,15 @@ import { useInsets } from './insets';
 import { colors, layout } from '@/shared/tokens';
 import { LargeTitle } from './LargeTitle';
 import { ScrollTitleContext } from './TopBar';
+
+/** Tablets (iPad): screens centre their phone-first content in a readable column instead of stretching edge to edge. */
+export const TABLET_BREAKPOINT = 700;
+export const TABLET_COLUMN_MAX = 760;
+
+export function useTabletColumn(): boolean {
+  const { width } = useWindowDimensions();
+  return width >= TABLET_BREAKPOINT;
+}
 
 /** Bottom padding for scroll content: clears the floating tab pill on tab roots, the home indicator elsewhere. */
 export function useBottomClearance(tabBar = true): number {
@@ -85,6 +95,7 @@ export function Screen(props: ScreenProps) {
   const { children, scroll = true, keyboard = false, topBar, tabBar = true, refreshing, onRefresh, contentStyle, style, scrollRef, testID } = props;
   const insets = useInsets();
   const bottom = useBottomClearance(tabBar);
+  const tablet = useTabletColumn();
   const { y, ctx } = useScrollTitle(props.title);
 
   const body = scroll ? (
@@ -98,13 +109,17 @@ export function Screen(props: ScreenProps) {
       keyboardDismissMode="interactive"
       refreshControl={refreshControl(refreshing, onRefresh)}
     >
-      <Header {...props} />
-      {children}
+      <View style={tablet ? styles.column : undefined}>
+        <Header {...props} />
+        {children}
+      </View>
     </Animated.ScrollView>
   ) : (
     <View style={[styles.flex, contentStyle]}>
-      <Header {...props} />
-      {children}
+      <View style={[styles.flex, tablet ? styles.column : null]}>
+        <Header {...props} />
+        {children}
+      </View>
     </View>
   );
 
@@ -139,6 +154,7 @@ export function ScreenList<T>(props: ScreenListProps<T>) {
     props;
   const insets = useInsets();
   const bottom = useBottomClearance(tabBar);
+  const tablet = useTabletColumn();
   const { y, ctx } = useScrollTitle(title);
   const userOnScroll = onScroll as ((e: NativeSyntheticEvent<NativeScrollEvent>) => void) | null | undefined;
 
@@ -151,7 +167,7 @@ export function ScreenList<T>(props: ScreenListProps<T>) {
           data={list.data as never}
           renderItem={list.renderItem as never}
           style={styles.flex}
-          contentContainerStyle={[{ paddingBottom: bottom }, contentContainerStyle]}
+          contentContainerStyle={[{ paddingBottom: bottom }, tablet ? styles.column : null, contentContainerStyle]}
           onScroll={Animated.event([{ nativeEvent: { contentOffset: { y } } }], { useNativeDriver: true, listener: userOnScroll ?? undefined })}
           scrollEventThrottle={16}
           keyboardShouldPersistTaps="handled"
@@ -171,4 +187,5 @@ export function ScreenList<T>(props: ScreenListProps<T>) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.canvas },
   flex: { flex: 1 },
+  column: { width: '100%', maxWidth: TABLET_COLUMN_MAX, alignSelf: 'center' },
 });

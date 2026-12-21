@@ -1,0 +1,28 @@
+build:
+  name: Unsigned IPA
+  steps:
+    - eas/checkout
+    - eas/install_node_modules
+    - eas/resolve_build_config
+    - eas/prebuild
+    - run:
+        name: Install pods
+        working_directory: ./ios
+        command: pod install
+    - eas/configure_eas_update:
+        inputs:
+          throw_if_not_configured: false
+    - run:
+        name: Build unsigned IPA
+        command: |
+          set -o pipefail
+          cd ios
+          WS=$(ls -d *.xcworkspace | head -1)
+          SCHEME=$(basename "$WS" .xcworkspace)
+          echo "workspace=$WS scheme=$SCHEME"
+          xcodebuild -workspace "$WS" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGNING_IDENTITY="" build | tail -n 100
+          mkdir -p Payload
+          cp -R "build/Build/Products/Release-iphoneos/$SCHEME.app" Payload/
+          zip -qry build/PCRemote.ipa Payload
+          ls -la build/PCRemote.ipa
+    - eas/find_and_upload_build_artifacts

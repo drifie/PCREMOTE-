@@ -9,12 +9,15 @@ import { router } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Icon, useInsets, useScreenReader } from '@/core/ui';
+import { Icon, haptic, useInsets, useScreenReader } from '@/core/ui';
 import { useConnection } from '@/shared/events';
+import { usePcInput } from '../hooks/usePcInput';
 import { useScreenActive } from '../hooks/useScreenActive';
+import { ControlKeyboard } from './ControlKeyboard';
 import { PeekBottomBar, PeekTopBar } from './PeekBars';
 import { frameLabel, isZoomed, TAP_ZOOM, unavailableMessage, type PeekFailure, type PeekView } from './peek-format';
 import { usePeekFrames } from './usePeekFrames';
+import { usePeekLandscape } from './usePeekLandscape';
 import { useSaveScreen } from './useSaveScreen';
 import { recallPeekView, rememberPeekView } from './view-memory';
 import { ZoomableFrame, type ZoomableFrameHandle } from './ZoomableFrame';
@@ -30,6 +33,19 @@ export function ScreenPeek({ initialView }: ScreenPeekProps) {
   const insets = useInsets();
   const frames = usePeekFrames(active);
   const { save, saving } = useSaveScreen();
+  const { landscape, toggle: toggleLandscape } = usePeekLandscape();
+  const [controlMode, setControlMode] = useState(false);
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  const lastInputRefresh = useRef(0);
+  const { send } = usePcInput(
+    useCallback(() => {
+      const now = Date.now();
+      if (now - lastInputRefresh.current > 400) {
+        lastInputRefresh.current = now;
+        frames.refresh();
+      }
+    }, [frames]),
+  );
   const [startView] = useState<PeekView>(() => initialView ?? recallPeekView());
   const [zoom, setZoom] = useState(() => Math.round(startView.zoom * 10) / 10);
   const [chromeShown, setChromeShown] = useState(true);
@@ -37,7 +53,7 @@ export function ScreenPeek({ initialView }: ScreenPeekProps) {
   const frame = useRef<ZoomableFrameHandle>(null);
   const [fade] = useState(() => new Animated.Value(1));
 
-  const showChrome = chromeShown || screenReader;
+  const showChrome = chromeShown || screenReader || controlMode;
   useEffect(() => {
     Animated.timing(fade, { toValue: showChrome ? 1 : 0, duration: 180, useNativeDriver: Platform.OS !== 'web' }).start();
   }, [fade, showChrome]);
@@ -58,6 +74,36 @@ export function ScreenPeek({ initialView }: ScreenPeekProps) {
   }, []);
 
   const toggleChrome = useCallback(() => setChromeShown((s) => !s), []);
+
+  // Control mode: touches on the picture drive the PC instead of the view.
+  const onControlTap = useCallback(
+    (f: { x: number; y: number }) => {
+      haptic('light');
+      void send({ type: 'click', x: f.x, y: f.y, button: 'left' });
+    },
+    [send],
+  );
+  const onControlDoubleTap = useCallback(
+    (f: { x: number; y: number }) => {
+      haptic('light');
+      void send({ type: 'click', x: f.x, y: f.y, button: 'left', double: true });
+    },
+    [send],
+  );
+  const onControlLongPress = useCallback(
+    (f: { x: number; y: number }) => {
+      haptic('medium');
+      void send({ type: 'click', x: f.x, y: f.y, button: 'right' });
+    },
+    [send],
+  );
+  const onControlDrag = useCallback(
+    (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      haptic('light');
+      void send({ type: 'drag', fromX: from.x, fromY: from.y, toX: to.x, toY: to.y });
+    },
+    [send],
+  );
 
   const firstFrame = frames.loadedAt === null;
   // No clock up here: the status chip ticks on its own, so the frame/zoom view re-renders only when a frame settles.
@@ -90,6 +136,11 @@ export function ScreenPeek({ initialView }: ScreenPeekProps) {
         initialView={startView}
         onViewChange={onViewChange}
         onSingleTap={toggleChrome}
+        controlMode={controlMode}
+        onControlTap={onControlTap}
+        onControlDoubleTap={onControlDoubleTap}
+        onControlLongPress={onControlLongPress}
+        onControlDrag={onControlDrag}
         accessibilityLabel={label}
       >
         {picture}
@@ -106,24 +157,32 @@ export function ScreenPeek({ initialView }: ScreenPeekProps) {
       ) : null}
 
       <Animated.View
-        style={[styles.topWrap, { paddingTop: insets.top + 4, opacity: fade }]}
+        style={[styles.topWrap, { paddingTop: insets.top + 4, paddingLeft: insets.left, paddingRight: insets.right, opacity: fade }]}
         pointerEvents={showChrome ? 'box-none' : 'none'}
         accessibilityElementsHidden={!showChrome}
         importantForAccessibility={showChrome ? 'auto' : 'no-hide-descendants'}
         testID="peek-chrome-top"
       >
-        <PeekTopBar status={status} ticking={active && !firstFrame} zoom={zoom} zoomed={isZoomed(zoom)} onBack={close} onZoomPress={toggleZoom} />
+        <PeekTopBar status={status} ticking={active && !firstFrame} zoom={zoom} zoomed={isZoomed(zoom)} landscape={landscape} onLandscapePress={toggleLandscape} onBack={close} onZoomPress={toggleZoom} />
       </Animated.View>
 
       <Animated.View
-        style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 12) + 4, opacity: fade }]}
+        style={[styles.bottomWrap, { paddingBottom: Math.max(insets.bottom, 12) + 4, paddingLeft: 16 + insets.left, paddingRight: 16 + insets.right, opacity: fade }]}
         pointerEvents={showChrome ? 'box-none' : 'none'}
         accessibilityElementsHidden={!showChrome}
         importantForAccessibility={showChrome ? 'auto' : 'no-hide-descendants'}
         testID="peek-chrome-bottom"
       >
-        <PeekBottomBar live={frames.live} onLiveChange={frames.setLive} refreshing={frames.refreshing} onRefresh={frames.refresh} saving={saving} onSave={() => void save()} />
+        <PeekBottomBar live={frames.live} onLiveChange={frames.setLive} refreshing={frames.refreshing} onRefresh={frames.refresh} saving={saving} onSave={() => void save()} controlMode={controlMode} onControlChange={setControlMode} onKeyboardPress={() => setKeyboardOpen(true)} />
       </Animated.View>
+
+      <ControlKeyboard
+        visible={keyboardOpen}
+        onClose={() => setKeyboardOpen(false)}
+        onSendText={(text) => void send({ type: 'type', text })}
+        onSendKey={(key) => void send({ type: 'key', key })}
+        onSendKeys={(keys) => void send({ type: 'keys', keys })}
+      />
     </View>
   );
 }

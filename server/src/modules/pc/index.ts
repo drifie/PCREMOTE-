@@ -12,6 +12,7 @@ import { killProcessTree, type KillTree } from './process/kill-tree.ts';
 import { createProcessRunner, type ManagedProcessRunner, type ProcessRunner, type SpawnFn } from './process/run-process.ts';
 import { registerScreenRoutes } from './screen/routes.ts';
 import { createPowerShellScreenCapturer, type ScreenCapturer } from './screen/screen-capturer.ts';
+import { InputService, createPowerShellInputSender, type InputSender } from './screen/input-service.ts';
 import { ScreenService } from './screen/screen-service.ts';
 import { registerStatusRoutes } from './status/routes.ts';
 import { StatusService, defaultProbes, type StatusProbes, type StatusServiceOptions } from './status/status-service.ts';
@@ -33,6 +34,7 @@ export interface PcModuleDeps {
   statusProbes?: Partial<StatusProbes>;
   status?: StatusServiceOptions;
   screen?: ScreenCapturer;
+  inputSender?: InputSender;
   clipboard?: ClipboardBackend;
   /** Monotonic ms clock for durations. */
   now?: () => number;
@@ -43,6 +45,7 @@ export interface PcModuleDeps {
 export interface PcServices {
   status: StatusService;
   screen: ScreenService;
+  input: InputService;
   actions: ActionRunner;
   clipboard: ClipboardService;
 }
@@ -73,6 +76,7 @@ export function createPcModule(deps: PcModuleDeps = {}): SectionModule {
       const services: PcServices = {
         status: new StatusService(probes, statusOpts),
         screen: new ScreenService(deps.screen ?? createPowerShellScreenCapturer(runner), { log: ctx.log }),
+        input: new InputService(deps.inputSender ?? createPowerShellInputSender(runner), { log: ctx.log }),
         actions: new ActionRunner({
           catalog,
           runner,
@@ -88,7 +92,7 @@ export function createPcModule(deps: PcModuleDeps = {}): SectionModule {
 
       installErrorHandler(app);
       registerStatusRoutes(app, services.status);
-      registerScreenRoutes(app, services.screen);
+      registerScreenRoutes(app, services.screen, services.input);
       registerActionRoutes(app, services.actions);
       registerClipboardRoutes(app, services.clipboard);
       deps.onReady?.(services);

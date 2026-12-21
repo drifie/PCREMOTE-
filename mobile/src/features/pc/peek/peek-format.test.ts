@@ -2,9 +2,11 @@ import {
   barCompact,
   centerFromScroll,
   clampZoom,
+  classifyControlGesture,
   doubleTapView,
   FIT_VIEW,
   fitSize,
+  fractionFromViewport,
   frameFailure,
   frameLabel,
   isZoomed,
@@ -166,4 +168,31 @@ test('saveErrorMessage reads the status code out of the download error', () => {
   expect(saveErrorMessage(new Error('status 500'), 'LAPTOP')).toBe('LAPTOP couldn’t capture the screen.');
   expect(saveErrorMessage(new Error('The Internet connection appears to be offline.'), null)).toMatch(/your PC/);
   expect(saveErrorMessage('weird', 'LAPTOP')).toMatch(/Couldn’t download/);
+});
+
+test('fractionFromViewport maps touches onto the picture (fit, zoomed, clamped)', () => {
+  const viewport = { w: 400, h: 800 };
+  const fit = { w: 400, h: 250 }; // 1600x1000 image fitted by width, letterboxed vertically
+  const atFit = { zoom: 1, center: { x: 0.5, y: 0.5 } };
+  // Middle of the viewport is the middle of the picture.
+  expect(fractionFromViewport({ x: 200, y: 400 }, viewport, fit, atFit)).toEqual({ x: 0.5, y: 0.5 });
+  // Letterbox: the fitted picture is centred, so a touch 125pt above the middle is the top edge.
+  expect(fractionFromViewport({ x: 0, y: 275 }, viewport, fit, atFit)).toEqual({ x: 0, y: 0 });
+  expect(fractionFromViewport({ x: 400, y: 525 }, viewport, fit, atFit)).toEqual({ x: 1, y: 1 });
+  // Touches in the margins clamp to the nearest edge, never outside.
+  expect(fractionFromViewport({ x: -50, y: 1000 }, viewport, fit, atFit)).toEqual({ x: 0, y: 1 });
+  // Zoomed 2.5x around (0.25, 0.75): the viewport middle is that point; offsets shrink by the zoom.
+  const zoomed = { zoom: 2.5, center: { x: 0.25, y: 0.75 } };
+  expect(fractionFromViewport({ x: 200, y: 400 }, viewport, fit, zoomed)).toEqual({ x: 0.25, y: 0.75 });
+  const corner = fractionFromViewport({ x: 400, y: 400 }, viewport, fit, zoomed);
+  expect(corner.x).toBeCloseTo(0.45);
+  expect(corner.y).toBeCloseTo(0.75);
+});
+
+test('classifyControlGesture: tap / long-press / drag thresholds', () => {
+  expect(classifyControlGesture({ x: 10, y: 10 }, { x: 12, y: 12 }, 120)).toBe('tap');
+  expect(classifyControlGesture({ x: 10, y: 10 }, { x: 12, y: 12 }, 600)).toBe('longPress');
+  expect(classifyControlGesture({ x: 10, y: 10 }, { x: 60, y: 12 }, 120)).toBe('drag');
+  // A slow drag is still a drag, not a long-press.
+  expect(classifyControlGesture({ x: 10, y: 10 }, { x: 60, y: 12 }, 900)).toBe('drag');
 });

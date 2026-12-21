@@ -1,4 +1,7 @@
 import type { FastifyInstance } from 'fastify';
+import { ApiError } from '../errors.ts';
+import { parseInputEvent } from './input-script.ts';
+import type { InputService } from './input-service.ts';
 import type { ScreenService } from './screen-service.ts';
 
 export const SCREEN_DEFAULT_MAX_WIDTH = 1600;
@@ -6,8 +9,8 @@ export const SCREEN_MIN_WIDTH = 160;
 export const SCREEN_MAX_WIDTH = 7680;
 export const SCREEN_DEFAULT_QUALITY = 70;
 
-/** GET /screen?maxWidth&quality → image/jpeg of the whole desktop. */
-export function registerScreenRoutes(app: FastifyInstance, screen: ScreenService): void {
+/** GET /screen?maxWidth&quality → image/jpeg of the whole desktop. POST /input → remote mouse/keyboard. */
+export function registerScreenRoutes(app: FastifyInstance, screen: ScreenService, input?: InputService): void {
   app.get<{ Querystring: { maxWidth: number; quality: number } }>(
     '/screen',
     {
@@ -33,4 +36,23 @@ export function registerScreenRoutes(app: FastifyInstance, screen: ScreenService
         .send(shot.jpeg);
     },
   );
+
+  if (input) {
+    app.post<{ Body: unknown }>(
+      '/input',
+      {
+        schema: {
+          body: { type: 'object', additionalProperties: true },
+        },
+      },
+      async (request, reply) => {
+        const event = parseInputEvent(request.body);
+        if (!event) {
+          throw new ApiError(400, 'invalid_request', 'Invalid input event');
+        }
+        await input.send(event);
+        return reply.code(204).send();
+      },
+    );
+  }
 }

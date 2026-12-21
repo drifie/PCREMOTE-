@@ -81,6 +81,14 @@ export const pcMocks: MockHandlers = {
     return { actionId: action.id, exitCode: 0, stdout, stderr: '', durationMs, timedOut: false, truncated: false };
   },
   'GET /api/pc/clipboard': () => ({ ...clipboard }),
+  'POST /api/pc/input': ({ body }): { ok: true } => {
+    const b = body as { type?: unknown } | null | undefined;
+    const known = ['click', 'move', 'drag', 'scroll', 'key', 'keys', 'type'];
+    if (!b || typeof b.type !== 'string' || !known.includes(b.type)) {
+      throw new ApiError(400, 'invalid_request', 'Invalid input event');
+    }
+    return { ok: true };
+  },
   'PUT /api/pc/clipboard': ({ body }) => {
     const text = (body as { text?: unknown } | null)?.text;
     if (typeof text !== 'string') throw new ApiError(400, 'invalid_request', 'body must have required property text');

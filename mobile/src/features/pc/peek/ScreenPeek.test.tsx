@@ -431,3 +431,85 @@ describe('Save', () => {
     expect(t.queryByTestId('peek-save-busy')).toBeNull();
   });
 });
+
+describe('landscape + control mode', () => {
+  /** Mocks recording every POST /api/pc/input body. */
+  function recordingInput() {
+    const bodies: unknown[] = [];
+    const mocks = {
+      ...pcMocks,
+      'POST /api/pc/input': ({ body }: { body: unknown }) => {
+        bodies.push(body);
+        return { ok: true };
+      },
+    };
+    return { bodies, mocks };
+  }
+
+  const responder = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
+
+  test('landscape chip and Control switch are in the chrome; keyboard button appears in control mode', async () => {
+    const { mocks } = recordingInput();
+    const t = await renderPeek({ mocks });
+    await load(t);
+    expect(t.getByTestId('peek-landscape')).toBeTruthy();
+    expect(t.getByTestId('peek-control')).toBeTruthy();
+    expect(t.queryByTestId('peek-keyboard-btn')).toBeNull();
+    await fireEvent.press(t.getByTestId('peek-control'));
+    expect(t.getByTestId('peek-keyboard-btn')).toBeTruthy();
+    expect(t.getByTestId('peek-control').props.accessibilityState.checked).toBe(true);
+  });
+
+  test('control mode: tap clicks, double tap double-clicks, drag drags (fractions of the picture)', async () => {
+    const { bodies, mocks } = recordingInput();
+    const t = await renderPeek({ mocks });
+    await load(t); // 1600x1000 frame fitted into 402x874 → fit 402 x 251.25
+    await fireEvent.press(t.getByTestId('peek-control'));
+    const pic = t.getByTestId('peek-frame-picture');
+    // single tap at the picture centre → click (after the double-tap window)
+    await act(async () => fireEvent(pic, 'onResponderGrant', responder(201, 125)));
+    await act(async () => fireEvent(pic, 'onResponderRelease', responder(201, 125)));
+    await advance(300);
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ type: 'click', button: 'left' });
+    expect((bodies[0] as { x: number }).x).toBeCloseTo(0.5);
+    expect((bodies[0] as { y: number }).y).toBeCloseTo(125 / 251.25);
+    // two quick taps → one double-click
+    bodies.length = 0;
+    await act(async () => fireEvent(pic, 'onResponderGrant', responder(100, 60)));
+    await act(async () => fireEvent(pic, 'onResponderRelease', responder(100, 60)));
+    await act(async () => fireEvent(pic, 'onResponderGrant', responder(100, 60)));
+    await act(async () => fireEvent(pic, 'onResponderRelease', responder(100, 60)));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ type: 'click', button: 'left', double: true });
+    expect((bodies[0] as { x: number }).x).toBeCloseTo(100 / 402);
+    expect((bodies[0] as { y: number }).y).toBeCloseTo(60 / 251.25);
+    // press, move, release → drag
+    bodies.length = 0;
+    await act(async () => fireEvent(pic, 'onResponderGrant', responder(50, 50)));
+    await act(async () => fireEvent(pic, 'onResponderMove', responder(200, 120)));
+    await act(async () => fireEvent(pic, 'onResponderRelease', responder(200, 120)));
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).toMatchObject({ type: 'drag' });
+    expect((bodies[0] as { fromX: number }).fromX).toBeCloseTo(50 / 402);
+    expect((bodies[0] as { fromY: number }).fromY).toBeCloseTo(50 / 251.25);
+    expect((bodies[0] as { toX: number }).toX).toBeCloseTo(200 / 402);
+    expect((bodies[0] as { toY: number }).toY).toBeCloseTo(120 / 251.25);
+  });
+
+  test('keyboard sheet sends typed text and quick keys to the PC', async () => {
+    const { bodies, mocks } = recordingInput();
+    const t = await renderPeek({ mocks });
+    await load(t);
+    await fireEvent.press(t.getByTestId('peek-control'));
+    await fireEvent.press(t.getByTestId('peek-keyboard-btn'));
+    expect(t.getByTestId('peek-keyboard-sheet')).toBeTruthy();
+    await fireEvent.changeText(t.getByTestId('peek-keyboard-input'), 'hello PC');
+    await fireEvent.press(t.getByTestId('peek-keyboard-send'));
+    expect(bodies).toEqual([{ type: 'type', text: 'hello PC' }]);
+    await fireEvent.press(t.getByTestId('peek-key-enter'));
+    expect(bodies.at(-1)).toEqual({ type: 'key', key: 'VK_RETURN' });
+    await fireEvent.press(t.getByTestId('peek-key-copy'));
+    expect(bodies.at(-1)).toEqual({ type: 'keys', keys: ['VK_CONTROL', 'C'] });
+  });
+});

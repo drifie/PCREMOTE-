@@ -25,32 +25,47 @@ export interface PeekTopBarProps {
   ticking: boolean;
   zoom: number;
   zoomed: boolean;
+  landscape?: boolean;
+  onLandscapePress?: () => void;
   onBack: () => void;
   onZoomPress: () => void;
 }
 
-export function PeekTopBar({ status, ticking, zoom, zoomed, onBack, onZoomPress }: PeekTopBarProps) {
+export function PeekTopBar({ status, ticking, zoom, zoomed, landscape = false, onLandscapePress, onBack, onZoomPress }: PeekTopBarProps) {
   return (
     <View style={styles.top}>
       <CircleButton icon="chevron.left" label="Back" tone="dark" onPress={onBack} testID="peek-back" />
       <View style={styles.topCenter} pointerEvents="none">
         <PeekStatusChip status={status} ticking={ticking} />
       </View>
-      <Pressable
-        onPress={onZoomPress}
-        hitSlop={8}
-        accessibilityRole="button"
-        accessibilityLabel={spokenZoom(zoom)}
-        accessibilityHint={zoomed ? 'Zooms back out to fit' : 'Zooms in'}
-        testID="peek-zoom"
-        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-      >
-        <Glass tone="dark" style={[styles.chip, styles.zoomChip]}>
-          <Text style={[styles.chipText, styles.zoomText]} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
-            {zoomLabel(zoom)}
-          </Text>
-        </Glass>
-      </Pressable>
+      <View style={styles.topRight}>
+        {onLandscapePress ? (
+          <CircleButton
+            icon={landscape ? 'arrow.down.right.and.arrow.up.left' : 'arrow.up.left.and.arrow.down.right'}
+            label={landscape ? 'Portrait orientation' : 'Landscape orientation'}
+            tone="dark"
+            size={34}
+            iconSize={17}
+            onPress={onLandscapePress}
+            testID="peek-landscape"
+          />
+        ) : null}
+        <Pressable
+          onPress={onZoomPress}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel={spokenZoom(zoom)}
+          accessibilityHint={zoomed ? 'Zooms back out to fit' : 'Zooms in'}
+          testID="peek-zoom"
+          style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+        >
+          <Glass tone="dark" style={[styles.chip, styles.zoomChip]}>
+            <Text style={[styles.chipText, styles.zoomText]} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+              {zoomLabel(zoom)}
+            </Text>
+          </Glass>
+        </Pressable>
+      </View>
     </View>
   );
 }
@@ -85,13 +100,37 @@ export interface PeekBottomBarProps {
   onRefresh: () => void;
   saving: boolean;
   onSave: () => void;
+  /** Control mode: touches on the picture drive the PC (click / drag / type). */
+  controlMode?: boolean;
+  onControlChange?: (on: boolean) => void;
+  /** Opens the keyboard sheet; the button shows only in control mode. */
+  onKeyboardPress?: () => void;
 }
 
-export function PeekBottomBar({ live, onLiveChange, refreshing, onRefresh, saving, onSave }: PeekBottomBarProps) {
+export function PeekBottomBar({ live, onLiveChange, refreshing, onRefresh, saving, onSave, controlMode = false, onControlChange, onKeyboardPress }: PeekBottomBarProps) {
   const { width, fontScale } = useWindowDimensions();
-  const compact = barCompact(width, fontScale);
+  // In control mode the bar gains buttons, so Refresh/Save titles drop to icons.
+  const compact = barCompact(width, fontScale) || controlMode;
   return (
     <Glass tone="dark" style={styles.bar} testID="peek-bar">
+      {onControlChange ? (
+        <Pressable
+          onPress={() => onControlChange(!controlMode)}
+          accessibilityRole="switch"
+          accessibilityLabel="Control the PC by touch"
+          accessibilityHint={controlMode ? 'Touch controls the PC cursor' : 'Touch only moves the view'}
+          accessibilityState={{ checked: controlMode }}
+          testID="peek-control"
+          style={({ pressed }) => [styles.livePill, styles.controlPill, controlMode ? styles.liveOn : styles.liveOff, pressed && styles.pressed]}
+        >
+          <Icon name="hand.tap" size={16} color={controlMode ? '#111214' : INK} weight="medium" />
+          {compact ? null : (
+            <Text style={[styles.liveText, { color: controlMode ? '#111214' : INK }]} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>
+              Control
+            </Text>
+          )}
+        </Pressable>
+      ) : null}
       <BarButton icon="arrow.clockwise" title="Refresh" compact={compact} busy={refreshing} onPress={onRefresh} label="Refresh now" testID="peek-refresh" />
       <Pressable
         onPress={() => onLiveChange(!live)}
@@ -105,6 +144,9 @@ export function PeekBottomBar({ live, onLiveChange, refreshing, onRefresh, savin
         <Text style={[styles.liveText, { color: live ? '#111214' : INK }]} numberOfLines={1} maxFontSizeMultiplier={CHROME_MAX_SCALE}>{`Live · ${LIVE_SECONDS}s`}</Text>
       </Pressable>
       <BarButton icon="square.and.arrow.down" title="Save" compact={compact} busy={saving} onPress={onSave} label="Save screenshot" hint="Takes a full-resolution screenshot and opens the share sheet" testID="peek-save" />
+      {controlMode && onKeyboardPress ? (
+        <BarButton icon="keyboard" title="Keys" compact busy={false} onPress={onKeyboardPress} label="Keyboard" hint="Type on the PC and send shortcut keys" testID="peek-keyboard-btn" />
+      ) : null}
     </Glass>
   );
 }
@@ -147,6 +189,7 @@ function BarButton({ icon, title, label, hint, compact, busy, onPress, testID }:
 const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: NAV_INSET },
   topCenter: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   chip: { height: 34, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 13, gap: 7 },
   chipText: { fontSize: 15, fontWeight: '500', color: INK, letterSpacing: -0.2, fontVariant: ['tabular-nums'] },
   zoomChip: { minWidth: 54, justifyContent: 'center', paddingHorizontal: 12 },
@@ -158,6 +201,7 @@ const styles = StyleSheet.create({
   barIcon: { width: 22, height: 22, alignItems: 'center', justifyContent: 'center' },
   barText: { fontSize: 17, fontWeight: '600', color: INK, letterSpacing: -0.3 },
   livePill: { height: 44, borderRadius: 22, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 17 },
+  controlPill: { paddingHorizontal: 13 },
   liveOn: { backgroundColor: 'rgba(255,255,255,0.94)' },
   liveOff: { backgroundColor: 'rgba(255,255,255,0.12)' },
   liveText: { fontSize: 16, fontWeight: '600', letterSpacing: -0.2, fontVariant: ['tabular-nums'] },

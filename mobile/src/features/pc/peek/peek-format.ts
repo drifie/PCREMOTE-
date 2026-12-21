@@ -96,6 +96,41 @@ export function centerFromScroll(offset: { x: number; y: number }, zoom: number,
   return { x: axis(offset.x, fit.w, viewport.w), y: axis(offset.y, fit.h, viewport.h) };
 }
 
+/**
+ * A viewport point (touch) → fraction of the image (0..1), for remote control.
+ * `center` is by definition the image point at the viewport's middle, so the
+ * fraction is the centre plus the point's offset from the middle, in image
+ * units (offset / (zoom × fit size)). Clamped to the image — touches in the
+ * letterbox margins land on the nearest edge, never outside the desktop.
+ */
+export function fractionFromViewport(point: Point, viewport: Size, fit: Size, view: PeekView): Point {
+  const z = clampZoom(view.zoom);
+  const axis = (p: number, port: number, len: number, c: number) =>
+    len > 0 && port > 0 ? clamp(c + (p - port / 2) / (z * len), 0, 1) : clamp(c, 0, 1);
+  return {
+    x: axis(point.x, viewport.w, fit.w, view.center.x),
+    y: axis(point.y, viewport.h, fit.h, view.center.y),
+  };
+}
+
+/** Control mode: a touch that moved at least this far (pt) is a drag on the PC, not a tap. */
+export const CONTROL_DRAG_MIN_PX = 14;
+/** Control mode: a still press at least this long (ms) is a right-click (context menu). */
+export const CONTROL_LONG_PRESS_MS = 500;
+/** Control mode: two taps within this window (ms) are a double-click, not two clicks. */
+export const CONTROL_DOUBLE_TAP_MS = 300;
+
+export type ControlGestureKind = 'tap' | 'longPress' | 'drag';
+
+/** Classify a released touch in control mode from its start/end points and duration. */
+export function classifyControlGesture(start: Point, end: Point, durationMs: number): ControlGestureKind {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (Math.hypot(dx, dy) > CONTROL_DRAG_MIN_PX) return 'drag';
+  if (durationMs >= CONTROL_LONG_PRESS_MS) return 'longPress';
+  return 'tap';
+}
+
 /** Double-tap: at fit → zoom in on the tapped point; zoomed → back to fit (Photos behaviour). */
 export function doubleTapView(current: number, tap: Point): PeekView {
   return isZoomed(current) ? FIT_VIEW : { zoom: TAP_ZOOM, center: { x: clamp(tap.x, 0, 1), y: clamp(tap.y, 0, 1) } };

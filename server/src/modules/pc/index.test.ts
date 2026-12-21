@@ -117,6 +117,50 @@ test('GET /api/pc/screen on a locked PC → 409 screen_unavailable', async () =>
   }
 });
 
+test('POST /api/pc/input sends a validated event to the (fake) sender; junk → 400', async () => {
+  const sent: unknown[] = [];
+  const t = await setup({
+    inputSender: {
+      send: async (event) => {
+        sent.push(event);
+      },
+    },
+  });
+  try {
+    const ok = await t.app.inject({ method: 'POST', url: '/api/pc/input', payload: { type: 'click', x: 0.25, y: 0.5, double: true } });
+    assert.equal(ok.statusCode, 204);
+    assert.deepEqual(sent, [{ type: 'click', x: 0.25, y: 0.5, button: 'left', double: true }]);
+    const typed = await t.app.inject({ method: 'POST', url: '/api/pc/input', payload: { type: 'type', text: 'hello' } });
+    assert.equal(typed.statusCode, 204);
+    assert.deepEqual(sent[1], { type: 'type', text: 'hello' });
+    for (const payload of [{ type: 'click', x: 2, y: 0.5 }, { type: 'hack' }, { nope: true }]) {
+      const res = await t.app.inject({ method: 'POST', url: '/api/pc/input', payload });
+      assert.equal(res.statusCode, 400, JSON.stringify(payload));
+      assert.equal(res.json().error.code, 'invalid_request');
+    }
+    assert.equal(sent.length, 2);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test('POST /api/pc/input on a locked PC → 409 screen_unavailable', async () => {
+  const t = await setup({
+    inputSender: {
+      send: async () => {
+        throw new ScreenUnavailableError('Winlogon');
+      },
+    },
+  });
+  try {
+    const res = await t.app.inject({ method: 'POST', url: '/api/pc/input', payload: { type: 'move', x: 0.5, y: 0.5 } });
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.json().error.code, 'screen_unavailable');
+  } finally {
+    await t.cleanup();
+  }
+});
+
 test('GET /api/pc/screen unexpected failure → 500 without internals', async () => {
   const t = await setup({ screen: { capture: async () => Promise.reject(new Error('C:\\Users\\secret stack')) } });
   try {

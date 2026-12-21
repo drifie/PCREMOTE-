@@ -23,6 +23,13 @@ test('actions list mirrors the server (no command, built-in lock/restart/shutdow
   for (const a of r.items) expect(Object.keys(a).sort()).toEqual(['background', 'builtIn', 'confirm', 'id', 'name', 'requiresPassword']);
 });
 
+test('input mock accepts events and rejects junk', async () => {
+  await expect(api.post('/api/pc/input', { type: 'click', x: 0.5, y: 0.5 })).resolves.toMatchObject({ ok: true });
+  await expect(api.post('/api/pc/input', { type: 'type', text: 'hi' })).resolves.toMatchObject({ ok: true });
+  await expect(api.post('/api/pc/input', { type: 'hack' })).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+  await expect(api.post('/api/pc/input', null)).rejects.toMatchObject({ status: 400, code: 'invalid_request' });
+});
+
 test('restart / shutdown need the power password; lock never asks for one', async () => {
   await expect(api.post('/api/pc/actions/restart/run')).rejects.toMatchObject({ status: 403, code: 'bad_password' });
   await expect(api.post('/api/pc/actions/restart/run', { password: '0000' })).rejects.toMatchObject({ status: 403, code: 'bad_password' });
